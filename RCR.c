@@ -298,7 +298,7 @@ int rcr_crypt_hmac(FILE *in, FILE *out, RCR_CTX *ctx, int variant, EVP_MAC_CTX *
 
 
 #define PBKDF2_KEY_LEN 32
-#define PBKDF2_ITERATIONS 100000
+#define PBKDF2_ITERATIONS 600000
 
 #define ARGON2_KEY_LEN 32
 #define ARGON2_MEM_COST (64*1024) // 64 MiB
