@@ -16,6 +16,8 @@ The implementation is written in **C** and relies on **OpenSSL** and **libsodium
 
 ## OpenSSL Installation ##
 
+Tested on OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)
+
 **Linux (Debian / Ubuntu)**
 
 sudo apt update
@@ -34,6 +36,8 @@ vcpkg install openssl
 
 
 ## libsodium Installation ###
+
+Tested on Version: 1.0.18-1build3
 
 **Linux (Debian / Ubuntu)**
 
