@@ -17,7 +17,7 @@ vcpkg install libsodium
 
 How to compile:
 
-gcc -g -o RCR RCR_base2.c -lcrypto -lsodium
+gcc -g -o RCR RCR.c -lcrypto -lsodium
 
 
 
