@@ -1,0 +1,24 @@
+Installation for openssl:
+
+sudo apt install libssl-dev    # Linux
+brew install openssl           # macOS
+vcpkg install openssl
+
+
+Installation for libsodium:
+
+# macOS
+brew install libsodium
+# Linux
+sudo apt install libsodium-dev
+# Windows (vcpkg)
+vcpkg install libsodium
+
+
+How to compile:
+
+gcc -g -o RCR RCR_base2.c -lcrypto -lsodium
+
+
+
+
