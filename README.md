@@ -68,8 +68,8 @@ The DOCX fixture contains generated text from the UTF-16 test, including Greek, 
 ## Requirements
 
 - GCC or another compatible C compiler
-- OpenSSL development libraries
-- libsodium development libraries
+- OpenSSL development libraries (Tested on 3.0.13)
+- libsodium development libraries (Tested on 1.0.18)
 
 ## Build
 
