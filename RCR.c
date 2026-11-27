@@ -24,6 +24,18 @@
 #define P_LOGICAL 256
 #define P_PHYSICAL (2 * P_LOGICAL)
 
+uint32_t rcr_mask;
+
+uint32_t mask_rcr()
+{
+    uint32_t r1 = randombytes_random();  // 32-bit random
+    uint32_t r2 = randombytes_random() & 1; // 1-bit random
+
+    uint32_t mask = (r2 << 31) | (1U << 30);    // fixed 1 at bit 30
+
+    return r1 + mask;
+}
+
 
 
 #define ROTL32(x,n) (((x) << (n)) | ((x) >> (32 - (n))))
@@ -113,19 +125,22 @@ void rcr_key_setup(RCR_CTX *ctx, const uint8_t key[KEY_BYTES])
     s = (s << 8) | IP[(s ^ key[KEY_BYTES - 1]) & 0xFF];
 
     for (int j = 0; j < KEY_BYTES; j++) {
-        s = (s + key[j]) & 0xFFFFFFFF;
+        s = (s + key[j]);
+        rcr_mask = mask_rcr();
         s0 = IP[s & 0xFF];
         s = ROTL32(s, 8) ^ s0;
     }
 
     for (int j = 0; j < KEY_BYTES; j++) {
-        s = (s + key[j]) & 0xFFFFFFFF;
+        s = (s + key[j]);
+        rcr_mask = mask_rcr();
         s0 = IP[s & 0xFF];
         s ^= ROTL32(s, 8) + s0;
     }
 
     for (int i = -3, j = 0; i <= 256; i++) {
-        s = (s + key[j]) & 0xFFFFFFFF;
+        s = (s + key[j]);
+        rcr_mask = mask_rcr();
         s0 = IP[s & 0xFF];
         s = ROTL32(s, 8) ^ s0;
         YIDX(ctx,i) = s;
@@ -133,6 +148,8 @@ void rcr_key_setup(RCR_CTX *ctx, const uint8_t key[KEY_BYTES])
     }
 
     ctx->s = s;
+
+    rcr_mask = mask_rcr();
 
 }
 
@@ -144,16 +161,19 @@ void rcr_iv_setup(RCR_CTX *ctx, const uint8_t iv[IV_BYTES])
 
     for (int i = 0; i < 256; i++) {
         ctx->Pp[i] = v;
-        v = (v + d) & 0xFFFFFFFF;
+        v = (v + d);
+        rcr_mask = mask_rcr();
     }
 
     ctx->s = (v << 24) ^ (d << 16) ^ (ctx->Pp[254] << 8) ^ ctx->Pp[255];
 
-    ctx->s ^= (YIDX(ctx,-3) + YIDX(ctx,256)) & 0xFFFFFFFF;
+    ctx->s ^= (YIDX(ctx,-3) + YIDX(ctx,256));
+    rcr_mask = mask_rcr();
 
     /* Loop A */
     for (int i = 0; i < IV_BYTES; i++) {
-        ctx->s += (iv[i] + YIDX(ctx,-3+ i)) & 0xFFFFFFFF;
+        ctx->s += (iv[i] + YIDX(ctx,-3+ i));
+        rcr_mask = mask_rcr();
         s0 = ctx->Pp[ctx->s & 0xFF];
         ctx->EIV[i] = s0;
         ctx->s = ROTL32(ctx->s, 8) ^ s0;
@@ -161,7 +181,8 @@ void rcr_iv_setup(RCR_CTX *ctx, const uint8_t iv[IV_BYTES])
 
     /* Loop B */
     for (int i = 0; i < IV_BYTES; i++) {
-        ctx->s += (ctx->EIV[(i + IV_BYTES - 1) % IV_BYTES] + YIDX(ctx,256 - i)) & 0xFFFFFFFF;
+        ctx->s += (ctx->EIV[(i + IV_BYTES - 1) % IV_BYTES] + YIDX(ctx,256 - i));
+        rcr_mask = mask_rcr();
         s0 = ctx->Pp[ctx->s & 0xFF];
         ctx->EIV[i] = (ctx->EIV[i] + s0) & 0xFF;
         ctx->s = ROTL32(ctx->s, 8) ^ s0;
@@ -179,16 +200,24 @@ void rcr_iv_setup(RCR_CTX *ctx, const uint8_t iv[IV_BYTES])
         ctx->Pp[0] = ctx->Pp[x0];
         ctx->Pp[x0] = t;
         P_rotate(ctx);
-        ctx->s = (ROTL32(ctx->s, 8) + YIDX(ctx,256)) & 0xFFFFFFFF;
-        YIDX(ctx,-3) = (YIDX(ctx,-3) + ctx->s ^ YIDX(ctx, x0)) & 0xFFFFFFFF;
-        Y_rotate(ctx, YIDX(ctx,256));
+        ctx->s = (ROTL32(ctx->s, 8) + YIDX(ctx,256));
+        rcr_mask = mask_rcr();
+        YIDX(ctx,-3) = (YIDX(ctx,-3) + (ctx->s ^ YIDX(ctx, x0)));
+        rcr_mask = mask_rcr();
+        Y_rotate(ctx, YIDX(ctx,-3));
     }
 
-    ctx->s = (ctx->s + YIDX(ctx,26) + YIDX(ctx,153) + YIDX(ctx,208)) & 0xFFFFFFFF;
+    ctx->s = (ctx->s + YIDX(ctx,26) + YIDX(ctx,153) + YIDX(ctx,208));
+    rcr_mask = mask_rcr();
 
     if (ctx->s == 0) {
-        ctx->s = ((KEY_BYTES * 8) + ((IV_BYTES * 8) << 16) + 0x87654321) & 0xFFFFFFFF;
+        ctx->s = ((KEY_BYTES * 8) + ((IV_BYTES * 8) << 16) + 0x87654321);
+        rcr_mask = mask_rcr();
     }
+
+    rcr_mask = mask_rcr();
+
+
 }
 
 uint32_t rcr_R2(RCR_CTX *ctx)
@@ -198,14 +227,21 @@ uint32_t rcr_R2(RCR_CTX *ctx)
     ctx->Pp[YIDX(ctx,185) & 0xFF] = t;
     P_rotate(ctx);
 
-    ctx->s = (ctx->s + YIDX(ctx, ctx->Pp[72]) - YIDX(ctx, ctx->Pp[239])) & 0xFFFFFFFF;
+    ctx->s = (ctx->s + YIDX(ctx, ctx->Pp[72]) - YIDX(ctx, ctx->Pp[239]));
+    rcr_mask = mask_rcr();
     ctx->s = ROTL32(ctx->s, 19);
 
-    uint32_t Z = ((ctx->s ^ YIDX(ctx,-1)) + YIDX(ctx, ctx->Pp[208])) & 0xFFFFFFFF;
+    uint32_t Z = ((ctx->s ^ YIDX(ctx,-1)) + YIDX(ctx, ctx->Pp[208]));
+    rcr_mask = mask_rcr();
 
-    uint32_t ynew = ((ROTL32(ctx->s,14) ^ YIDX(ctx,-3)) + YIDX(ctx, ctx->Pp[153])) & 0xFFFFFFFF;
+    rcr_mask = mask_rcr();
+
+    uint32_t ynew = ((ROTL32(ctx->s,14) ^ YIDX(ctx,-3)) + YIDX(ctx, ctx->Pp[153]));
+    YIDX(ctx,-3) = ynew;
+    rcr_mask = mask_rcr();
 
     Y_rotate(ctx, ynew);
+    
     return Z;
 }
 
@@ -218,14 +254,20 @@ uint64_t rcr_R1(RCR_CTX *ctx)
     ctx->Pp[YIDX(ctx,185) & 0xFF] = t;
     P_rotate(ctx);
 
-    ctx->s = (ctx->s + YIDX(ctx, ctx->Pp[72]) - YIDX(ctx, ctx->Pp[239])) & 0xFFFFFFFF;
+    ctx->s = (ctx->s + YIDX(ctx, ctx->Pp[72]) - YIDX(ctx, ctx->Pp[239]));
+    rcr_mask = mask_rcr();
     ctx->s = ROTL32(ctx->s, 19);
 
-    Z1 = ((ROTL32(ctx->s,25) ^ YIDX(ctx,256)) + YIDX(ctx, ctx->Pp[26])) & 0xFFFFFFFF;
+    Z1 = ((ROTL32(ctx->s,25) ^ YIDX(ctx,256)) + YIDX(ctx, ctx->Pp[26]));
+    rcr_mask = mask_rcr();
 
-    Z2 = ((ctx->s ^ YIDX(ctx,-1)) + YIDX(ctx, ctx->Pp[208])) & 0xFFFFFFFF;
+    Z2 = ((ctx->s ^ YIDX(ctx,-1)) + YIDX(ctx, ctx->Pp[208]));
+    rcr_mask = mask_rcr();
 
-    uint32_t ynew = ((ROTL32(ctx->s,14) ^ YIDX(ctx,-3)) + YIDX(ctx, ctx->Pp[153])) & 0xFFFFFFFF;
+    uint32_t ynew = ((ROTL32(ctx->s,14) ^ YIDX(ctx,-3)) + YIDX(ctx, ctx->Pp[153]));
+    rcr_mask = mask_rcr();
+
+    YIDX(ctx,-3) = ynew;
 
     Y_rotate(ctx, ynew);
     return ((uint64_t)Z1 << 32) | Z2;
@@ -447,6 +489,93 @@ int finalize_hmac(EVP_MAC_CTX *ctx, uint8_t *tag, size_t tag_len) {
 // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 
+// -------------------------------------------------------------------------------
+//                      Functions for protected RCR Implementation
+// -------------------------------------------------------------------------------
+
+
+int rcr_encrypt_normalized(FILE *in, FILE *out, RCR_CTX *ctx, int variant, EVP_MAC_CTX *hmac_ctx)
+{
+    RCR_CTX tmp;
+
+    memcpy(&tmp, ctx, sizeof(RCR_CTX));
+
+    // Fix internal pointers
+    tmp.Y  = tmp.Ybuf + (ctx->Y - ctx->Ybuf);
+    tmp.Pp = tmp.Pbuf + (ctx->Pp - ctx->Pbuf);
+
+    int ret = rcr_crypt_hmac(in, out, &tmp, variant, hmac_ctx);
+
+    memcpy(ctx, &tmp, sizeof(RCR_CTX));
+
+    ctx->Y  = ctx->Ybuf + (tmp.Y - tmp.Ybuf);
+    ctx->Pp = ctx->Pbuf + (tmp.Pp - tmp.Pbuf);
+
+    return ret;
+}
+
+
+
+
+int rcr_decrypt_normalized(FILE *in, FILE *out,
+                           RCR_CTX *ctx, int variant,
+                           EVP_MAC_CTX *hmac_ctx,
+                           long cipher_len)
+{
+    /* Temporary state for cache normalization */
+    RCR_CTX tmp;
+    memcpy(&tmp, ctx, sizeof(RCR_CTX));
+
+    tmp.Y  = tmp.Ybuf + (ctx->Y - ctx->Ybuf);
+    tmp.Pp = tmp.Pbuf + (ctx->Pp - ctx->Pbuf);
+
+    uint8_t buf[4096];
+    long remaining = cipher_len;
+
+    while (remaining > 0) {
+        size_t to_read = remaining > sizeof(buf) ? sizeof(buf) : remaining;
+        size_t n = fread(buf, 1, to_read, in);
+        if (n == 0) break;
+
+        /* HMAC over ciphertext */
+        if (!update_hmac(hmac_ctx, buf, n))
+            return 0;
+
+        /* Decrypt in-place */
+        size_t i = 0;
+        while (i < n) {
+            uint64_t ks = (variant == 32)
+                            ? rcr_R2(&tmp)
+                            : rcr_R1(&tmp);
+
+            for (int b = 0; b < (variant == 32 ? 4 : 8) && i < n; b++)
+                buf[i++] ^= (ks >> (8 * b)) & 0xFF;
+        }
+
+        fwrite(buf, 1, n, out);
+        remaining -= n;
+    }
+
+    /* Copy normalized state back */
+    memcpy(ctx, &tmp, sizeof(RCR_CTX));
+    ctx->Y  = ctx->Ybuf + (tmp.Y - tmp.Ybuf);
+    ctx->Pp = ctx->Pbuf + (tmp.Pp - tmp.Pbuf);
+
+    return 1;
+}
+
+
+
+
+// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+//                     Functions for protected RCR Implementation
+// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+
+
+
+
+
 
 int main() {
     char operation[4];
@@ -525,7 +654,26 @@ int main() {
     if(strcmp(kdf, "PBKDF2") == 0)
     {
         // Derive master key
-        if (derive_master_key_pbkdf2(username, password, master_key) != 1) { printf("PBKDF2 failed\n"); return 1; }
+        if (derive_master_key_pbkdf2(username, password, master_key) != 1) { 
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            //OPENSSL_cleanse(buf, sizeof(buf));
+            //OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            //if (out) {
+            //    fclose(out);
+            //    remove(outputname);
+            //}
+            //if (in) fclose(in);
+
+            printf("PBKDF2 failed\n"); 
+            return 1; 
+        }
         // PBKDF2 derived keys
         derive_keys(master_key, enc_key_kdf, ENC_KEY_LEN, iv_kdf, IV_LEN, auth_key_kdf, AUTH_KEY_LEN);
     }
@@ -533,7 +681,26 @@ int main() {
     else if(strcmp(kdf, "Argon2id") == 0)
     {
         // Derive master key
-        if (derive_master_key_argon2id(username, password, master_key) != 0) { printf("Argon2id failed\n"); return 1; }
+        if (derive_master_key_argon2id(username, password, master_key) != 0) { 
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            //OPENSSL_cleanse(buf, sizeof(buf));
+            //OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            //if (out) {
+            //    fclose(out);
+            //    remove(outputname);
+            //}
+            //if (in) fclose(in);
+
+            printf("Argon2id failed\n"); 
+            return 1; 
+        }
         //Argon2id derived keys
         derive_keys(master_key, enc_key_kdf, ENC_KEY_LEN, iv_kdf, IV_LEN, auth_key_kdf, AUTH_KEY_LEN);
     }
@@ -570,6 +737,22 @@ int main() {
         // Initialize HMAC
         EVP_MAC_CTX *hmac_ctx = init_hmac(auth_key_kdf, AUTH_KEY_LEN);
         if (!hmac_ctx) {
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            //OPENSSL_cleanse(buf, sizeof(buf));
+            OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
+            }
+            if (in) fclose(in);
+
             printf("HMAC init failed\n");
             return 1;
         }
@@ -578,7 +761,23 @@ int main() {
 
 
         // Encrypt + MAC streaming
-        if (!rcr_crypt_hmac(in, out, &ctx, variant, hmac_ctx)) {
+        if (!rcr_encrypt_normalized(in, out, &ctx, variant, hmac_ctx)) {
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            //OPENSSL_cleanse(buf, sizeof(buf));
+            OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
+            }
+            if (in) fclose(in);
+
             printf("Encryption/HMAC failed\n");
             return 1;
         }
@@ -586,6 +785,22 @@ int main() {
         // Finalize HMAC
         uint8_t tag[HMAC_TAG_SIZE];
         if (!finalize_hmac(hmac_ctx, tag, HMAC_TAG_SIZE)) {
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            //OPENSSL_cleanse(buf, sizeof(buf));
+            OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
+            }
+            if (in) fclose(in);
+
             printf("HMAC finalize failed\n");
             return 1;
         }
@@ -620,7 +835,26 @@ int main() {
         // Read variant byte
         uint8_t variant_byte;
         fread(&variant_byte, 1, 1, in);
-        if (variant_byte != 32 && variant_byte != 64) { printf("Invalid RCR variant\n"); return 1; }
+        if (variant_byte != 32 && variant_byte != 64) { 
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            //OPENSSL_cleanse(buf, sizeof(buf));
+            //OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
+            }
+            if (in) fclose(in);
+
+            printf("Invalid RCR variant\n"); 
+            return 1; 
+        }
         variant = variant_byte;
     
         // Ciphertext length (exclude variant byte + HMAC tag)
@@ -633,7 +867,26 @@ int main() {
     
         // Initialize HMAC
         EVP_MAC_CTX *hmac_ctx = init_hmac(auth_key_kdf, AUTH_KEY_LEN);
-        if (!hmac_ctx) { printf("HMAC init failed\n"); return 1; }
+        if (!hmac_ctx) { 
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            //OPENSSL_cleanse(buf, sizeof(buf));
+            OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
+            }
+            if (in) fclose(in);
+
+            printf("HMAC init failed\n"); 
+            return 1; 
+        }
     
         // Include variant byte in HMAC
         update_hmac(hmac_ctx, &variant_byte, 1);
@@ -650,38 +903,70 @@ int main() {
         uint8_t buf[4096];
         long remaining = cipher_len;
     
-        // Compute HMAC and decrypt simultaneously
-        while (remaining > 0) {
-            size_t to_read = remaining > sizeof(buf) ? sizeof(buf) : remaining;
-            size_t n = fread(buf, 1, to_read, in);
-            if (n == 0) break;
-        
-            // Update HMAC
-            update_hmac(hmac_ctx, buf, n);
-        
-            // Decrypt in-place
-            size_t i = 0;
-            while (i < n) {
-                uint64_t ks = (variant == 32) ? rcr_R2(&ctx) : rcr_R1(&ctx);
-                for (int b = 0; b < (variant == 32 ? 4 : 8) && i < n; b++)
-                    buf[i++] ^= (ks >> (8 * b)) & 0xFF;
+        if (!rcr_decrypt_normalized(in, out, &ctx, variant,
+                                    hmac_ctx, remaining)) {
+                                        // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            OPENSSL_cleanse(buf, sizeof(buf));
+            OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
             }
-        
-            // Write decrypted chunk
-            fwrite(buf, 1, n, out);
-        
-            remaining -= n;
+            if (in) fclose(in);
+
+            printf("Decryption/HMAC failed\n");
+            return 1;
         }
+        
     
         // Finalize HMAC
         uint8_t computed_tag[HMAC_TAG_SIZE];
         if (!finalize_hmac(hmac_ctx, computed_tag, HMAC_TAG_SIZE)) {
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            OPENSSL_cleanse(buf, sizeof(buf));
+            OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
+            }
+            if (in) fclose(in);
+
             printf("HMAC finalize failed\n");
             return 1;
         }
     
         // Verify HMAC
         if (CRYPTO_memcmp(stored_tag, computed_tag, HMAC_TAG_SIZE) != 0) {
+            // Clear sensitive memory
+            OPENSSL_cleanse(password, sizeof(password));
+            OPENSSL_cleanse(master_key, sizeof(master_key));
+            OPENSSL_cleanse(enc_key_kdf, sizeof(enc_key_kdf));
+            OPENSSL_cleanse(iv_kdf, sizeof(iv_kdf));
+            OPENSSL_cleanse(auth_key_kdf, sizeof(auth_key_kdf));
+            OPENSSL_cleanse(buf, sizeof(buf));
+            OPENSSL_cleanse(&ctx, sizeof(RCR_CTX));
+
+            // Close and remove partial output
+            if (out) {
+                fclose(out);
+                remove(outputname);
+            }
+            if (in) fclose(in);
+
             printf("AUTH FAILED\n");
             return 1;
         }
